@@ -82,23 +82,14 @@ jobs:
           Assert ($prop -match "(?m)^version=$([regex]::Escape($version))$") "module.prop version is not $version"
           Assert ($prop -match "(?m)^author=zeroedx$") 'module.prop author is not zeroedx'
 
-          $control = Get-Content "$dest/control.sh" -Raw
-          Assert ($control -match 'ID=hma_plus_plus') 'control.sh module id is not hma_plus_plus'
-          Assert ($control -match 'STORE=/data/adb/hma_plus_plus') 'control.sh store path is not /data/adb/hma_plus_plus'
-
-          $action = Get-Content "$dest/action.sh" -Raw
-          Assert ($action -match 'ksu://webui\?id=hma_plus_plus') 'action.sh webui id is not hma_plus_plus'
-
-          $appjs = Get-Content "$dest/webroot/app.js" -Raw
-          Assert ($appjs -match '/data/adb/modules/hma_plus_plus/control.sh') 'WebUI script path is not the hma_plus_plus module'
-
-          # No legacy module id or old brand may survive in any packaged text file.
-          $tokens = 'cq_uid_seccomp', 'cq-uid-seccomp', 'UID Filter', 'UID 过滤', '泷泽', 'CQ_LANG', 'cq_message', 'cqUidCallback', 'CQUidI18n'
-          $hits = Get-ChildItem $dest -Recurse -File -Exclude *.so | Select-String -Pattern $tokens -SimpleMatch -List
-          if ($hits) {
-            $hits | ForEach-Object { Write-Host "STALE: $($_.Path):$($_.LineNumber): $($_.Line)" }
-            throw 'Old identifiers remain in the packaged module.'
+          Assert (Test-Path "$dest/bin/hma-count") 'Missing arm64 counter'
+          Assert (Test-Path "$dest/ko/android16-6.12_arm64_fgetpriority.ko") 'Missing upstream 6.12 driver'
+          Assert (Test-Path "$dest/legal/fgetpriority-v0.0.4-source.tar.gz") 'Missing upstream source'
+          foreach ($path in @('webroot', 'action.sh', 'zygisk')) {
+            Assert (-not (Test-Path "$dest/$path")) "Unexpected legacy path $path"
           }
+          $service = Get-Content "$dest/service.sh" -Raw
+          Assert ($service -match 'override\.description') 'Module description update is missing'
 
           Write-Host "Artifact verified: $zip"
 

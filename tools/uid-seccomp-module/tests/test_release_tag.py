@@ -40,6 +40,7 @@ def accepts(what, ref, ref_name, manual=None, want=None):
 
 def main():
     # tag pushes are accepted
+    accepts('tag push v0.3 accepted', 'refs/tags/v0.3', 'v0.3', None, 'v0.3')
     accepts('tag push v0.2.6 accepted', 'refs/tags/v0.2.6', 'v0.2.6', None, 'v0.2.6')
     accepts('prerelease tag accepted', 'refs/tags/v0.2.6-rc1', 'v0.2.6-rc1', None, 'v0.2.6-rc1')
 
@@ -50,8 +51,8 @@ def main():
     # manual dispatch must pass an explicit version tag
     rejects('manual run without tag refused', 'refs/heads/main', 'main', None)
     rejects('manual run with branch name refused', 'refs/heads/main', 'main', 'main')
-    rejects('manual run with malformed tag refused', 'refs/heads/main', 'main', 'v1.2')
-    accepts('manual run with explicit tag accepted', 'refs/heads/main', 'main', 'v0.3.0', 'v0.3.0')
+    rejects('manual run with malformed tag refused', 'refs/heads/main', 'main', 'v1.2.')
+    accepts('manual run with explicit tag accepted', 'refs/heads/main', 'main', 'v0.3', 'v0.3')
 
     # tag pattern basics
     check('is_release_tag accepts v1.2.3', is_release_tag('v1.2.3'))

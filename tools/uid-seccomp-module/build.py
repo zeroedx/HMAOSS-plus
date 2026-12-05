@@ -1,75 +1,108 @@
 from pathlib import Path
-import argparse, hashlib, json, os, subprocess, zipfile
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+UPSTREAM = ROOT / 'third_party/fgetpriority'
+FG_VERSION = 'v0.0.4'
+FG_URL = f'https://github.com/aerath-stuff/fgetpriority/releases/download/{FG_VERSION}/fgetpriority_{FG_VERSION}.zip'
+FG_SHA256 = 'a91bf33c9c2d149d72442473957530939cc6100bc20142f574574bbe0c2f01bb'
+FG_LIMIT = 256 * 1024
 SDK = Path(os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME') or
            str(Path(os.environ.get('LOCALAPPDATA', str(Path.home() / 'AppData/Local'))) / 'Android/Sdk'))
-NDK = Path(os.environ.get('ANDROID_NDK_HOME') or str(SDK / 'ndk/27.3.13750724')) / 'toolchains/llvm/prebuilt/windows-x86_64'
-HEADER = ROOT / 'third_party/zygisk/zygisk.hpp'
-HEADER_SHA = 'f8d55e8b4f89d418c5941afe62ce6a09ddec1f4afd9a1b0a01eb40a93310dd28'
-VERSION = '0.2.8'
-VERSION_CODE = 10
+HOST = {'win32': 'windows-x86_64', 'linux': 'linux-x86_64', 'darwin': 'darwin-x86_64'}.get(sys.platform, sys.platform)
+CLANG = 'clang++.exe' if sys.platform == 'win32' else 'clang++'
+NDK = Path(os.environ.get('ANDROID_NDK_HOME') or str(SDK / 'ndk/27.3.13750724')) / 'toolchains/llvm/prebuilt' / HOST
+VERSION = '0.3'
+VERSION_CODE = 13
 DEFAULT_OUTPUT = ROOT / 'build' / VERSION
 
+
+def upstream_drivers(local_zip):
+    if local_zip is None:
+        with urllib.request.urlopen(FG_URL, timeout=30) as response:
+            data = response.read(FG_LIMIT + 1)
+    else:
+        with local_zip.open('rb') as archive:
+            data = archive.read(FG_LIMIT + 1)
+    if hashlib.sha256(data).hexdigest() != FG_SHA256:
+        raise ValueError('The fgetpriority release ZIP has an unexpected SHA-256')
+    with zipfile.ZipFile(io.BytesIO(data)) as release:
+        drivers = {
+            name: release.read(name) for name in release.namelist()
+            if re.fullmatch(r'ko/android[0-9]+-[0-9]+\.[0-9]+_arm64_fgetpriority\.ko', name)
+        }
+    if not drivers:
+        raise ValueError('The fgetpriority release ZIP contains no arm64 drivers')
+    return drivers
+
+
+def stage_module(module, drivers):
+    (module / 'bin').mkdir()
+    subprocess.run([
+        NDK / 'bin' / CLANG, '--target=aarch64-linux-android33', '-fPIE', '-pie',
+        '-O2', '-std=c++17', '-static-libstdc++', '-Wall', '-Wextra', '-Werror',
+        '-Wl,-z,max-page-size=16384', '-Wl,-z,relro,-z,now', '-Wl,--strip-all',
+        HERE / 'hma_config.cpp', '-o', module / 'bin/hma-count'
+    ], check=True, timeout=90)
+    (module / 'module.prop').write_text(
+        f'id=hma_plus_plus\nname=HMA++\nversion={VERSION}\nversionCode={VERSION_CODE}\n'
+        'author=zeroedx\ndescription=等待统计 HMA 隐藏应用\n', encoding='utf-8', newline='\n')
+    (module / 'skip_mount').touch()
+    for path in (HERE / 'panel').glob('*.sh'):
+        (module / path.name).write_bytes(path.read_bytes().replace(b'\r\n', b'\n'))
+    for name in ('customize.sh', 'service.sh'):
+        (module / f'fgetpriority-{name}').write_bytes(
+            (UPSTREAM / 'module' / name).read_bytes().replace(b'\r\n', b'\n'))
+    (module / 'ko').mkdir()
+    for path, content in drivers.items():
+        (module / path).write_bytes(content)
+    (module / 'legal').mkdir()
+    shutil.copyfile(ROOT / 'third_party/picojson/LICENSE', module / 'legal/picojson-LICENSE')
+    base = module / 'legal/fgetpriority-v0.0.4-source'
+    shutil.make_archive(str(base), 'gztar', UPSTREAM)
+
+
 def main():
-    parser = argparse.ArgumentParser(description='Build the HMA++ Zygisk module ZIP.')
-    parser.add_argument('--config', type=Path)
-    parser.add_argument('--module-only', action='store_true', help='Accepted for compatibility; only the module is built.')
+    parser = argparse.ArgumentParser(description='Build the HMA++ arm64 module ZIP.')
+    parser.add_argument('--module-only', action='store_true', help='Retained for CI compatibility.')
     parser.add_argument('--output', type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument('--fgetpriority-zip', type=Path, help='Use an offline copy of the pinned upstream ZIP.')
     args = parser.parse_args()
-    if not (NDK / 'bin/clang++.exe').is_file():
-        parser.error('Android NDK 27.3.13750724 is required. Set ANDROID_SDK_ROOT or ANDROID_NDK_HOME.')
+    if not (NDK / 'bin' / CLANG).is_file():
+        parser.error('Android NDK 27.3.13750724 is required. Set ANDROID_NDK_HOME or ANDROID_SDK_ROOT.')
     build = args.output.resolve()
-    (build / 'module/zygisk').mkdir(parents=True, exist_ok=True)
-    assert hashlib.sha256(HEADER.read_bytes()).hexdigest() == HEADER_SHA
-    env = dict(os.environ)
-    def run(command):
-        subprocess.run([str(x) for x in command], env=env, check=True, timeout=90)
-    common = [NDK / 'bin/clang++.exe', '--target=aarch64-linux-android33', '-shared', '-fPIC',
-              '-O2', '-std=c++17', '-static-libstdc++', '-Wall', '-Wextra', '-Werror',
-              '-Wl,-z,max-page-size=16384', '-Wl,-z,relro,-z,now', '-fvisibility=hidden']
-    library = build / 'module/zygisk/arm64-v8a.so'
-    local_cxa = ROOT / 'third_party/local_cxa'
-    run(common + ['-I', HEADER.parent, HERE / 'module.cpp', HERE / 'broker.cpp', local_cxa / 'atexit.cpp',
-                  '-Wl,--version-script=' + str(HERE / 'exports.map'), '-Wl,--strip-all',
-                  '-ldl', '-o', library])
-    # Fail the build if cleanup accidentally binds to the process-wide registry.
-    symbols = subprocess.run([str(NDK / 'bin/llvm-readelf.exe'), '--dyn-syms', '--wide', str(library)],
-                             capture_output=True, text=True, check=True, timeout=20).stdout
-    assert '__cxa_atexit' not in symbols and '__cxa_finalize' not in symbols
-    assert 'zygisk_module_entry' in symbols
-    assert 'zygisk_companion_entry' in symbols
-    assert b'atexit' not in library.read_bytes(), 'Unexpected exit-handler symbol strings in release library'
-    (build / 'module/module.prop').write_text(f'id=hma_plus_plus\nname=HMA++\nversion={VERSION}\nversionCode={VERSION_CODE}\nauthor=zeroedx\ndescription=通过过滤指定包的`getpriority(PRIO_USER)`  做到规避检测\n', encoding='utf-8', newline='\n')
-    (build / 'module/skip_mount').write_bytes(b'')
-    for path in (HERE / 'panel').rglob('*'):
-        if path.is_file():
-            target = build / 'module' / path.relative_to(HERE / 'panel')
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(path.read_bytes().replace(b'\r\n', b'\n'))
-    if args.config:
-        (build / 'module/defaults').write_bytes(args.config.read_bytes().replace(b'\r\n', b'\n'))
-    (build / 'module/config').write_bytes((build / 'module/defaults').read_bytes())
-    (build / 'module/legal').mkdir(exist_ok=True)
-    for name in ('LICENSE', 'NOTICE'):
-        (build / 'module/legal' / ('local-cxa-' + name)).write_bytes((local_cxa / name).read_bytes())
-    module_files = sorted(p for p in (build / 'module').rglob('*')
-                          if p.is_file() and p.name != 'SHA256SUMS')
-    (build / 'module/SHA256SUMS').write_text(''.join(
-        hashlib.sha256(path.read_bytes()).hexdigest() + '  ' + path.relative_to(build / 'module').as_posix() + '\n'
-        for path in module_files), encoding='ascii', newline='\n')
-    with zipfile.ZipFile(build / f'hma-plus-plus-{VERSION}.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-        for path in sorted((build / 'module').rglob('*')):
-            if path.is_file(): z.write(path, path.relative_to(build / 'module').as_posix())
-    module_artifacts = [build / f'hma-plus-plus-{VERSION}.zip', build / 'module/zygisk/arm64-v8a.so']
-    package = module_artifacts[0]
+    build.mkdir(parents=True, exist_ok=True)
+    package = build / f'hma-plus-plus-{VERSION}.zip'
+    with tempfile.TemporaryDirectory(dir=build) as staging:
+        module = Path(staging)
+        stage_module(module, upstream_drivers(args.fgetpriority_zip))
+        entries = sorted(p for p in module.rglob('*') if p.is_file())
+        checksums = module / 'SHA256SUMS'
+        checksums.write_text(''.join(
+            f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(module).as_posix()}\n'
+            for path in entries), encoding='ascii', newline='\n')
+        with zipfile.ZipFile(package, 'w', zipfile.ZIP_DEFLATED) as archive:
+            for path in [*entries, checksums]:
+                archive.write(path, path.relative_to(module).as_posix())
+    sha = hashlib.sha256(package.read_bytes()).hexdigest()
     package.with_suffix('.zip.sha256').write_text(
-        hashlib.sha256(package.read_bytes()).hexdigest() + '  ' + package.name + '\n',
-        encoding='ascii', newline='\n')
-    artifacts = {path.name: {'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'bytes': path.stat().st_size}
-                 for path in module_artifacts}
+        f'{sha}  {package.name}\n', encoding='ascii', newline='\n')
+    artifacts = {package.name: {'sha256': sha, 'bytes': package.stat().st_size}}
     (build / 'artifacts.json').write_text(json.dumps(artifacts, indent=2), encoding='utf-8')
     print(json.dumps(artifacts, indent=2))
 
-if __name__ == '__main__': main()
+
+if __name__ == '__main__':
+    main()

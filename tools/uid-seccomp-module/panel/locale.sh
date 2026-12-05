@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# HMA_LANG is passed by the WebUI; installers use the device's primary language.
+# Use the device's primary language for module status and installation messages.
 case "${HMA_LANG:-}" in
     zh|en) ;;
     *)
@@ -12,4 +12,9 @@ esac
 export HMA_LANG
 hma_message() {
     if [ "$HMA_LANG" = zh ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi
+}
+
+hma_standalone_installed() {
+    [ -f /data/adb/modules/fgetpriority/module.prop ] ||
+        [ -f /data/adb/modules_update/fgetpriority/module.prop ]
 }

@@ -1,0 +1,4 @@
+Upstream: https://github.com/aerath-stuff/fgetpriority
+Release: v0.0.4
+Source commit: be4ea47fa651c80a068e477d5a3627270b7bd683
+The kernel sources and prebuilt kernel modules are upstream fgetpriority.

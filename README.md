@@ -1,21 +1,33 @@
 # HMA++
 
+HMA++ 将 fgetpriority v0.0.4 的原版 arm64 内核驱动和 HMA 隐藏应用计数打包成一个模块。模块管理器中显示名称 **HMA++**。
 
-HMA++ 是一个 Zygisk 模块，通过过滤指定应用进程的 `getpriority(PRIO_USER)` 调用，规避“内核已分配 UID 但查询结果不存在”这一检测点。
+## 安装
 
-过滤仅作用于配置选中的普通应用进程，默认包名为 `com.chunqiunativecheck` 和 `com.chunqiu.appvisibilitydemo`。模块面向 arm64、Android 13+（API 33）、Zygisk API 5，内置中英文 WebUI。
+- 支持 Android 13+、arm64，以及安装包内对应的 GKI 内核分支。
+- 模块 ID 保持 `hma_plus_plus`，可覆盖安装旧版 HMA++。
+- 安装前卸载独立版 fgetpriority 并重启。检测到独立版时，HMA++ 拒绝安装。如果之后装入独立版，HMA++ 在启动时跳过内核加载，并显示冲突。
+- 安装后重启。模块描述会显示「HMA 已隐藏 N 个应用」。
 
-## 功能
+## 内核过滤和计数
 
-- 对选中的普通应用进程过滤 `getpriority(PRIO_USER)`，规避 UID 分配相关检测。
-- 在支持的平台 seccomp 策略上保持原有指令预算进行合并；结构不匹配或无法保持预算时放弃合并，绝不放大或削弱系统策略。
-- 中英文 WebUI：开关过滤、添加 / 移除生效包名、保存并应用配置。
-- 保存并应用只停止配置发生变化的目标应用，重新打开后生效；不清除应用数据。
-- 兼容 KernelSU 的 WebUI 打开方式（`me.weishu.kernelsu`）。
+- 内核过滤直接由上游 v0.0.4 的原版 `.ko` 执行，覆盖四个优先级相关系统调用的按 UID 路径。
+- 计数每 30 秒刷新一次。按当前 Android 用户的 HMA 规则统计已安装的隐藏包，同一个包被多条规则命中时只计一次。
+- 支持 HMA 3.4（配置版本 90）与 HMA-OSS（配置版本 95）的隐藏规则。HMA-OSS 的预设统计读取其本机预设缓存。读取失败时显示计数暂不可用。内核驱动加载失败会同时显示状态。
+- 计数对应 HMA 配置。fgetpriority 的内核过滤使用上游规则。
 
+## 构建
 
-## 致谢
+需要 Python 3.10+ 和 Android NDK `27.3.13750724`。通过 `ANDROID_NDK_HOME` 指定 NDK 根目录，或通过 `ANDROID_SDK_ROOT` 指定 SDK。
 
-- `broker.cpp`、`notification.h`、`fork_events.h` 及 0.2.8 的伴随进程 / 用户态通知修复移植自 [longze777/UID-](https://github.com/longze777/UID-)（作者 longze777，Apache-2.0），已按 HMA++ 的模块 ID、品牌与安全约束适配。各文件顶部保留来源与作者声明。
+```sh
+python tools/uid-seccomp-module/build.py --module-only
+sh tools/uid-seccomp-module/tests/run_tests.sh
+```
 
-项目沿用 [Apache-2.0 许可证](LICENSE)；第三方代码保留其原始许可声明，本地析构实现的许可和署名同时收录在安装包的 `legal/` 目录。
+构建脚本下载并验证上游发布包，也可通过 `--fgetpriority-zip` 使用已经下载的同一 ZIP。产物位于 `build/0.3/`。
+
+## 源码和许可
+
+- 上游 fgetpriority v0.0.4 的源码放在 `third_party/fgetpriority/`，并随安装包附带源码归档及 GPL-2.0 许可。
+- HMA++ 计数及打包代码沿用 Apache-2.0。picojson 使用随源码和安装包附带的 BSD 许可。

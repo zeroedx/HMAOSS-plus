@@ -3,11 +3,11 @@ name: Build and publish module
 on:
   push:
     tags:
-      - 'v*.*.*'
+      - 'v*.*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag to publish (vX.Y.Z). Required for manual runs.'
+        description: 'Existing version tag to publish (vX.Y or vX.Y.Z). Required for manual runs.'
         required: true
 
 permissions:
@@ -70,12 +70,11 @@ jobs:
           body: |
             HMA++ arm64-v8a 模块。
 
-            - 支持 Android 13+、Zygisk API 5
-            - 过滤指定应用的 `getpriority(PRIO_USER)` 调用
-            - 包含中英文 WebUI
+            - 内置原版 fgetpriority v0.0.4 内核驱动
+            - 模块描述显示 HMA 隐藏应用数
+            - 模块 ID 保持 `hma_plus_plus`，安装前请卸载独立版 fgetpriority
 
-            > ⚠️ 安装前请先在 Root 模块管理器中卸载旧版 HMA-UIDfake 0.2.6。
-            > 本版本更换了模块 ID，不支持与旧版共存，请勿同时安装新旧版本。
+            支持从同 ID 的 HMA++ 覆盖升级。
           files: |
             ${{ env.PACKAGE }}
             ${{ env.PACKAGE }}.sha256

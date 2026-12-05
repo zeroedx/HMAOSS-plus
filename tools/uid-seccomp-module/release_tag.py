@@ -9,8 +9,8 @@ testable instead of buried in workflow YAML.
 import re
 import sys
 
-# vMAJOR.MINOR.PATCH with an optional prerelease suffix, e.g. v0.2.6 or v0.2.6-rc1.
-TAG_PATTERN = re.compile(r'^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.\-]+)?$')
+# vMAJOR.MINOR with an optional patch number and prerelease suffix.
+TAG_PATTERN = re.compile(r'^v\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.\-]+)?$')
 
 
 def is_release_tag(value):
@@ -31,7 +31,7 @@ def resolve_release_tag(ref, ref_name, manual_tag=None):
         return candidate
     if ref.startswith('refs/tags/'):
         if not is_release_tag(ref_name):
-            raise ValueError(f'tag does not match vX.Y.Z: {ref_name!r}')
+            raise ValueError(f'tag does not match vX.Y or vX.Y.Z: {ref_name!r}')
         return ref_name
     raise ValueError(
         'release can only be published from a version tag; '
