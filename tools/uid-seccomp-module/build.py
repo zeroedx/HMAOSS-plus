@@ -24,8 +24,8 @@ SDK = Path(os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME') 
 HOST = {'win32': 'windows-x86_64', 'linux': 'linux-x86_64', 'darwin': 'darwin-x86_64'}.get(sys.platform, sys.platform)
 CLANG = 'clang++.exe' if sys.platform == 'win32' else 'clang++'
 NDK = Path(os.environ.get('ANDROID_NDK_HOME') or str(SDK / 'ndk/27.3.13750724')) / 'toolchains/llvm/prebuilt' / HOST
-VERSION = '0.3'
-VERSION_CODE = 13
+VERSION = '0.3.1'
+VERSION_CODE = 14
 DEFAULT_OUTPUT = ROOT / 'build' / VERSION
 
 
@@ -54,7 +54,7 @@ def stage_module(module, drivers):
         NDK / 'bin' / CLANG, '--target=aarch64-linux-android33', '-fPIE', '-pie',
         '-O2', '-std=c++17', '-static-libstdc++', '-Wall', '-Wextra', '-Werror',
         '-Wl,-z,max-page-size=16384', '-Wl,-z,relro,-z,now', '-Wl,--strip-all',
-        HERE / 'hma_config.cpp', '-o', module / 'bin/hma-count'
+        HERE / 'hma_config.cpp', HERE / 'hma_watch.cpp', '-o', module / 'bin/hma-count'
     ], check=True, timeout=90)
     (module / 'module.prop').write_text(
         f'id=hma_plus_plus\nname=HMA++\nversion={VERSION}\nversionCode={VERSION_CODE}\n'

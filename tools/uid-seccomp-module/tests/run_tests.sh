@@ -12,3 +12,6 @@ python3 "$HERE/test_release_tag.py"
     "$HERE/hma_policy_test.cpp" -o "$BUILD/hma_policy_test"
 "$BUILD/hma_policy_test"
 echo "HMA policy tests passed"
+"${CXX:-c++}" -std=c++17 -O1 -Wall -Wextra -Werror -pthread -I"$MODULE" \
+    "$MODULE/hma_watch.cpp" "$HERE/hma_watch_test.cpp" -o "$BUILD/hma_watch_test"
+python3 "$HERE/test_watch.py" "$BUILD/hma_watch_test"

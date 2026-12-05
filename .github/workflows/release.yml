@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*.*'
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
   workflow_dispatch:
     inputs:
       tag:
@@ -15,6 +17,9 @@ permissions:
 
 jobs:
   build:
+    if: >-
+      github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' ||
+      (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '正式发布 HMA++'))
     runs-on: windows-latest
     steps:
       - name: Check out source
@@ -30,7 +35,13 @@ jobs:
         env:
           REQUESTED_TAG: ${{ inputs.tag }}
         run: |
-          $tag = python tools/uid-seccomp-module/release_tag.py "${{ github.ref }}" "${{ github.ref_name }}" "$env:REQUESTED_TAG"
+          $requestedTag = $env:REQUESTED_TAG
+          if ($env:GITHUB_REF -eq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -eq 'push') {
+            $version = (Select-String -Path 'tools/uid-seccomp-module/build.py' -Pattern "^VERSION = '(.+)'$").Matches.Groups[1].Value
+            if (-not $version) { throw 'Could not read VERSION from build.py.' }
+            $requestedTag = "v$version"
+          }
+          $tag = python tools/uid-seccomp-module/release_tag.py "${{ github.ref }}" "${{ github.ref_name }}" "$requestedTag"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not $tag) { throw 'Could not resolve a release tag.' }
           "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -70,9 +81,27 @@ jobs:
           generate_release_notes: false
           fail_on_unmatched_files: true
           body: |
-            - 优先级查询过滤迁移至内核层。
-            - 移除 WebUI，模块信息页直接显示隐藏应用数量。
-            - 保留模块 ID `hma_plus_plus`，支持覆盖升级。
+            - 隐藏应用计数改为事件触发，取消每 30 秒轮询。
+            - 更新 HMA 规则、预设或安装应用后，模块信息会自动刷新。
           files: |
             ${{ env.PACKAGE }}
             ${{ env.PACKAGE }}.sha256
+
+      - name: Verify published assets and remove previous release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: v0.3
+        run: |
+          if ($env:RELEASE_TAG -eq $env:PREVIOUS_TAG) { throw 'Expected a newer release.' }
+          $asset = Split-Path $env:PACKAGE -Leaf
+          $destination = Join-Path $env:RUNNER_TEMP 'published-module'
+          New-Item -ItemType Directory $destination -Force | Out-Null
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $asset --pattern "$asset.sha256" --dir $destination
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $digest = (Get-FileHash (Join-Path $destination $asset) -Algorithm SHA256).Hash
+          $checksums = (Get-Content (Join-Path $destination "$asset.sha256") -Raw).Trim()
+          if ($checksums -ine "$digest  $asset") { throw 'Published package checksum mismatch.' }
+          gh release delete $env:PREVIOUS_TAG --repo $env:GITHUB_REPOSITORY --yes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

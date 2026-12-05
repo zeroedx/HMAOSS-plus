@@ -40,8 +40,7 @@ fi
     done
 
     previous=''
-    while active; do
-        count=$("$MODDIR/bin/hma-count" 2>/dev/null) || count=''
+    "$MODDIR/bin/hma-count" --watch "$MODDIR" | while IFS= read -r count && active; do
         case "$count" in
             ''|*[!0-9]*) description=$(hma_message 'HMA 隐藏应用数暂不可用' 'HMA hidden app count unavailable') ;;
             *) description=$(hma_message "HMA 已隐藏 ${count} 个应用" "HMA hidden apps: $count") ;;
@@ -56,6 +55,5 @@ fi
         if [ "$description" != "$previous" ] && update_description "$description"; then
             previous=$description
         fi
-        sleep 30
     done
 ) </dev/null >/dev/null 2>&1 &

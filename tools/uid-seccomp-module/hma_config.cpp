@@ -1,4 +1,5 @@
 #include "hma_policy.h"
+#include "hma_watch.h"
 #include <cerrno>
 #include <cstdio>
 #include <dirent.h>
@@ -126,8 +127,22 @@ std::optional<size_t> current_hidden_count() {
 }
 }  // namespace uid_filter::hma
 
-int main() {
+namespace {
+bool publish_count() {
     try {
+        const auto count = uid_filter::hma::current_hidden_count();
+        return (count ? std::printf("%zu\n", *count) : std::puts("-")) >= 0 && std::fflush(stdout) == 0;
+    } catch (...) {
+        return std::puts("-") >= 0 && std::fflush(stdout) == 0;
+    }
+}
+}
+
+int main(int argc, char* argv[]) {
+    try {
+        if (argc == 3 && std::string_view(argv[1]) == "--watch" && argv[2][0] == '/')
+            return uid_filter::hma::watch_changes("/data", argv[2], publish_count);
+        if (argc != 1) return 2;
         const auto count = uid_filter::hma::current_hidden_count();
         if (!count) return 1;
         return std::printf("%zu\n", *count) < 0 ? 1 : 0;
