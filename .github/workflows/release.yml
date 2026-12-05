@@ -4,8 +4,6 @@ on:
   push:
     tags:
       - 'v*.*'
-    branches: [main]
-    paths: ['.github/workflows/release.yml']
   workflow_dispatch:
     inputs:
       tag:
@@ -17,9 +15,6 @@ permissions:
 
 jobs:
   build:
-    if: >-
-      github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' ||
-      (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '发布 HMA++ 正式版'))
     runs-on: windows-latest
     steps:
       - name: Check out source
@@ -35,13 +30,7 @@ jobs:
         env:
           REQUESTED_TAG: ${{ inputs.tag }}
         run: |
-          $requestedTag = $env:REQUESTED_TAG
-          if ($env:GITHUB_REF -eq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -eq 'push') {
-            $version = (Select-String -Path 'tools/uid-seccomp-module/build.py' -Pattern "^VERSION = '(.+)'$").Matches.Groups[1].Value
-            if (-not $version) { throw 'Could not read VERSION from build.py.' }
-            $requestedTag = "v$version"
-          }
-          $tag = python tools/uid-seccomp-module/release_tag.py "${{ github.ref }}" "${{ github.ref_name }}" "$requestedTag"
+          $tag = python tools/uid-seccomp-module/release_tag.py "${{ github.ref }}" "${{ github.ref_name }}" "$env:REQUESTED_TAG"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not $tag) { throw 'Could not resolve a release tag.' }
           "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
