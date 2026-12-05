@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*.*'
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
   workflow_dispatch:
     inputs:
       tag:
@@ -15,6 +17,9 @@ permissions:
 
 jobs:
   build:
+    if: >-
+      github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' ||
+      (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '发布 HMA++ 正式版'))
     runs-on: windows-latest
     steps:
       - name: Check out source
@@ -25,12 +30,18 @@ jobs:
         with:
           python-version: '3.12'
 
-      # A Release must come from a version tag. A manual run reports the branch
-      # in github.ref_name, so refuse to treat a branch name as a tag.
       - name: Resolve release tag
         shell: pwsh
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
-          $tag = python tools/uid-seccomp-module/release_tag.py "${{ github.ref }}" "${{ github.ref_name }}" "${{ inputs.tag }}"
+          $requestedTag = $env:REQUESTED_TAG
+          if ($env:GITHUB_REF -eq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -eq 'push') {
+            $version = (Select-String -Path 'tools/uid-seccomp-module/build.py' -Pattern "^VERSION = '(.+)'$").Matches.Groups[1].Value
+            if (-not $version) { throw 'Could not read VERSION from build.py.' }
+            $requestedTag = "v$version"
+          }
+          $tag = python tools/uid-seccomp-module/release_tag.py "${{ github.ref }}" "${{ github.ref_name }}" "$requestedTag"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not $tag) { throw 'Could not resolve a release tag.' }
           "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -65,16 +76,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
           name: HMA++ ${{ env.RELEASE_TAG }}
           generate_release_notes: false
+          fail_on_unmatched_files: true
           body: |
-            HMA++ arm64-v8a 模块。
-
-            - 内置原版 fgetpriority v0.0.4 内核驱动
-            - 模块描述显示 HMA 隐藏应用数
-            - 模块 ID 保持 `hma_plus_plus`，安装前请卸载独立版 fgetpriority
-
-            支持从同 ID 的 HMA++ 覆盖升级。
+            - 优先级查询过滤迁移至内核层。
+            - 移除 WebUI，模块信息页直接显示隐藏应用数量。
+            - 保留模块 ID `hma_plus_plus`，支持覆盖升级。
           files: |
             ${{ env.PACKAGE }}
             ${{ env.PACKAGE }}.sha256
